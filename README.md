@@ -2,7 +2,25 @@
 
 An animated live wallpaper: a hidden-line wireframe of a Raptor rocket engine on a dark engineering sheet, slowly turning, with five extra views (below, above, cut-away, side elevation, isometric, pump detail), a key, a spec table and a firing exhaust with shock structure and a Mach disk.
 
-![preview](preview.png)
+![Raptor blueprint wallpaper](screenshots/01-blueprint.jpg)
+
+## Screenshots
+
+| Engine | Extra views |
+|---|---|
+| ![Main engine view](screenshots/02-engine.jpg) | ![Below, above, cut-away, elevation, isometric and pump detail views](screenshots/04-views.jpg) |
+
+**Exhaust styles** (menu bar → Exhaust)
+
+| Realistic (default) | Plasma knots | Sharp jet |
+|---|---|---|
+| ![Realistic exhaust with Mach disk](screenshots/03-exhaust.jpg) | ![Plasma knots exhaust](screenshots/07-exhaust-plasma.jpg) | ![Sharp jet exhaust](screenshots/08-exhaust-jet.jpg) |
+
+**Colour themes** (menu bar → Colour)
+
+| Amber | Green phosphor |
+|---|---|
+| ![Amber theme](screenshots/05-amber.jpg) | ![Green phosphor theme](screenshots/06-green.jpg) |
 
 Everything is in one self-contained file, `index.html` (WebGL2, no dependencies, no network access).
 
