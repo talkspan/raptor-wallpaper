@@ -849,7 +849,7 @@ function wake() { if (!raf && !PAUSED && !document.hidden) raf = requestAnimatio
 
 function frame(ts) {
   raf = 0; if (PAUSED || document.hidden) return;
-  const fps = POWER === "saver" ? 24 : POWER === "battery" ? 30 : 60;
+  const fps = POWER === "saver" || POWER === "low" ? 24 : POWER === "battery" ? 30 : 60;
   if (ts - lastDraw < 1000 / fps - 3) { raf = requestAnimationFrame(frame); return; }
   const dt = clamp((ts - (last || ts)) / 1000, 0, 0.25); last = ts; lastDraw = ts; tAnim += dt;
   const t = (ts - P0) / 1000 + (+QS.get("tt") || 0), run = t - T_IGN;
