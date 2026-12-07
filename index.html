@@ -571,6 +571,65 @@ function ductBellows() {
   }
 }
 ductBellows();
+/* ───────────── Mechanics: prevalves, pressurant heat exchanger, TVC servo motors, gimbal yoke, purge ring, nozzle thermocouples ───────────── */
+const MECH = {};
+function buildMechanics() {
+  const radial = a => [cos(a), 0, sin(a)], tang = a => [-sin(a), 0, cos(a)];
+  // inlet prevalves: a valve body on each propellant inlet, flanged both sides, with its actuator and motor; a second bellows and the vehicle flange above
+  for (const [az, sc, m] of [[G.ox, 1, MAT.lox], [G.fu, 0.92, MAT.fuel]]) {
+    const cx = G.tpR * cos(az), cz = G.tpR * sin(az), o = [cx, 0, cz], r = 0.1 * sc, er = radial(az), et = tang(az);
+    lathe([[r, 3.19], [r * 1.38, 3.2], [r * 1.46, 3.25], [r * 1.38, 3.3], [r, 3.31]], m, { seg: 40, org: o, mer: 12, mk: 0.3, hoops: [1, 2, 3], hk: 0.5 });
+    flange([cx, 3.165, cz], Y, r, r * 1.55, 0.022, m, 12, { seg: 40, bs: 0.008 }); flange([cx, 3.31, cz], Y, r, r * 1.55, 0.022, m, 12, { seg: 40, bs: 0.008 });
+    const ac = add([cx, 3.25, cz], scl(er, r * 1.46 + 0.055));
+    box(ac, scl(er, 0.055), [0, 0.04, 0], scl(et, 0.045), MAT.struct, true, 0.55);
+    for (let k = -2; k <= 2; k++) box(add(ac, add(scl(er, 0.058), [0, k * 0.015, 0])), scl(er, 0.004), [0, 0.003, 0], scl(et, 0.04), MAT.struct, false);
+    lathe([[0, 0], [0.03, 0], [0.03, 0.09], [0.034, 0.09], [0.034, 0.1], [0.022, 0.11], [0, 0.11]], MAT.struct, { seg: 20, org: add(ac, scl(et, 0.045)), ax: et, hoops: [1, 2, 3], hk: 0.5 });
+    tube(spline([add(ac, scl(et, 0.155)), add(ac, add(scl(et, 0.2), [0, -0.08, 0])), at(az + 0.75, 0.42, 2.98), at(az + 1.0, 0.33, 2.95)], 8), 0.006, MAT.cable, { sides: 5, ends: false, rings: [8, 16], rk: 0.5 });
+    const bel = []; for (let i = 0; i <= 8; i++) bel.push([(i % 2 ? 1.12 : 1.02) * r, 3.335 + i * 0.008]); lathe(bel, m, { seg: 40, org: o, hoops: bel.map((_, i) => i).filter(i => i % 2), hk: 0.4 });
+    flange([cx, 3.42, cz], Y, r, r * 1.62, 0.03, m, 16, { seg: 48, bs: 0.009 });
+    if (az === G.fu) MECH.prevalve = add([cx, 3.25, cz], scl(er, r * 1.46));
+  }
+  // pressurant heat exchanger: a finned shell with a coil wound round it, fed with hot gas from the manifold, sending warm gas up to the tanks
+  { const a = 300 * D2R, er = radial(a), c = at(a, 0.47, 2.28);
+    lathe([[0, 0], [0.046, 0], [0.06, 0.02], [0.06, 0.24], [0.046, 0.26], [0, 0.26]], MAT.hot, { seg: 32, org: c, mer: 10, mk: 0.3, hoops: [1, 2, 3, 4], hk: 0.5 });
+    for (let k = 1; k <= 9; k++) lathe([[0.06, 0.02 + k * 0.022], [0.066, 0.02 + k * 0.022]], MAT.hot, { seg: 32, org: c, hoops: [1], hk: 0.35 });
+    const coil = []; for (let i = 0; i <= 140; i++) { const t = i / 140, ang = t * TAU * 6.5; coil.push(add(c, [0.074 * cos(ang), 0.03 + t * 0.2, 0.074 * sin(ang)])); }
+    tube(coil, 0.0055, MAT.line, { sides: 6, ends: false });
+    const cin = coil[0], cout = coil[coil.length - 1];
+    tube(spline([cin, add(cin, [0, -0.05, 0]), add(at(a - 0.06, 0.43, 2.12), [0, 0, 0]), at(a - 0.08, 0.4, 2.09)], 8), 0.009, MAT.hot, { sides: 8, rings: [8, 16], rk: 0.5 });
+    const up = spline([cout, add(cout, [0, 0.07, 0]), at(a + 0.12, 0.47, 2.75), at(a + 0.2, 0.42, 3.15), at(a + 0.22, 0.4, 3.42)], 8);
+    tube(up, 0.01, MAT.line, { sides: 8, rings: [8, 16, 24], rk: 0.5 });
+    flange(add(up[up.length - 1], [0, -0.012, 0]), Y, 0.011, 0.022, 0.012, MAT.line, 4, { seg: 16, bs: 0.004 });
+    // its bracket to the thrust structure
+    for (const h of [0.06, 0.2]) { const p = add(c, [0, h, 0]), q = at(a, 0.32, 2.28 + h); tube([add(p, scl(er, -0.06)), q], 0.006, MAT.struct, { sides: 6 }); }
+    MECH.hx = add(c, add(scl(er, 0.075), [0, 0.14, 0])); }
+  // TVC servo motors alongside each ram, with a gearbox and a rod end
+  for (const a of [0, PI / 2]) {
+    const p1 = at(a, 0.42, 2.85), p2 = at(a, 0.62, 3.4), dir = norm(sub(p2, p1)), et = tang(a), off = scl(et, 0.095), n = norm(cross(dir, et));
+    const mo = add(add(p1, off), scl(dir, 0.05)), prof = [[0, 0], [0.032, 0]];
+    for (let k = 0; k < 8; k++) { const h = 0.02 + k * 0.024; prof.push([0.036, h], [0.043, h + 0.004], [0.043, h + 0.012], [0.036, h + 0.016]); }
+    prof.push([0.036, 0.22], [0.03, 0.235], [0, 0.235]);
+    lathe(prof, MAT.struct, { seg: 20, org: mo, ax: dir, hoops: prof.map((_, i) => i).filter(i => i % 4 === 2), hk: 0.4 });
+    box(add(add(p1, scl(off, 0.5)), scl(dir, 0.02)), scl(et, 0.075), scl(dir, 0.034), scl(n, 0.04), MAT.struct, true, 0.55);
+    tube([p2, add(p2, scl(dir, 0.13))], 0.022, MAT.struct, { sides: 12 });
+    lathe([[0, -0.03], [0.034, -0.03], [0.034, 0.03], [0, 0.03]], MAT.struct, { seg: 16, org: add(p2, scl(dir, 0.16)), ax: et, hoops: [1, 2], hk: 0.5 });
+    const tail = add(mo, scl(dir, 0.235));
+    tube(spline([tail, add(tail, scl(dir, 0.05)), add(tail, add(scl(et, 0.08), [0, -0.12, 0])), at(a + 0.45, 0.36, 2.9)], 8), 0.006, MAT.cable, { sides: 5, ends: false, rings: [8], rk: 0.5 });
+    if (a === 0) MECH.tvc = add(mo, add(scl(dir, 0.12), scl(n, 0.04)));
+  }
+  // gimbal yoke: the cross ring that carries the four trunnions
+  { const ring = []; for (let i = 0; i < 64; i++) ring.push(at(i / 64 * TAU, 0.245, 2.85)); tube(ring, 0.022, MAT.struct, { closed: true, sides: 12, rings: [8, 24, 40, 56], rk: 0.5 }); }
+  // purge ring round the chamber's converging section, twelve feeds into the wall
+  { const ring = []; for (let i = 0; i < 72; i++) ring.push(at(i / 72 * TAU, 0.3, 1.47)); tube(ring, 0.009, MAT.line, { closed: true, sides: 8 });
+    for (let i = 0; i < 12; i++) { const a = (i + 0.5) / 12 * TAU; tube([at(a, 0.3, 1.47), at(a, 0.235, 1.49)], 0.005, MAT.line, { sides: 5 }); lathe([[0.012, -0.008], [0.012, 0.008]], MAT.line, { seg: 8, org: at(a, 0.3, 1.47), ax: tang(a), hoops: [0, 1], hk: 0.5 }); }
+    tube(spline([at(0.2, 0.3, 1.47), at(0.25, 0.38, 1.55), at(0.3, 0.42, 1.9), at(0.35, 0.36, 2.15)], 8), 0.008, MAT.line, { sides: 6, rings: [8, 16], rk: 0.5 }); }
+  // nozzle thermocouples: bosses on the bell with cables up to the joint flange
+  for (let i = 0; i < 6; i++) { const a = (i + 0.25) / 6 * TAU, y = 0.44, r = nozR(y) + 0.012, er = radial(a), p = at(a, r, y);
+    lathe([[0.012, 0], [0.012, 0.018], [0.008, 0.018], [0.008, 0.04], [0, 0.04]], MAT.line, { seg: 8, org: p, ax: er, hoops: [1], hk: 0.5 });
+    const tip = add(p, scl(er, 0.04)), pts = []; for (let k = 0; k <= 10; k++) { const yy = y + 0.04 + k * (0.83 - y - 0.04) / 10; pts.push(at(a + 0.04 * sin(k), nozR(yy) + 0.05, yy)); }
+    tube([tip, ...pts], 0.004, MAT.cable, { sides: 4, ends: false, rings: [3, 7], rk: 0.5 }); }
+}
+buildMechanics();
 
 const VBO = gl.createBuffer(), IBO = gl.createBuffer(), VAO = gl.createVertexArray();
 gl.bindVertexArray(VAO); gl.bindBuffer(gl.ARRAY_BUFFER, VBO); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(VB), gl.STATIC_DRAW);
@@ -630,12 +689,14 @@ function resize() {
 addEventListener("resize", resize); resize();
 
 /* ───────────── Input and settings ───────────── */
-const PTR = { down: false, x: 0, y: 0, rel: -1e9 };
+const PTR = { down: false, x: 0, y: 0, rel: -1e9, moved: 0 };
 let dYaw = 0;
-addEventListener("mousedown", e => { PTR.down = true; PTR.x = e.clientX; });
-addEventListener("mousemove", e => { if (!PTR.down) return; if (e.buttons === 0) { PTR.down = false; PTR.rel = performance.now(); return; } dYaw += (e.clientX - PTR.x) * 0.006; PTR.x = e.clientX; });
-addEventListener("mouseup", () => { if (PTR.down) { PTR.down = false; PTR.rel = performance.now(); } });
-addEventListener("wpleave", () => { if (PTR.down) { PTR.down = false; PTR.rel = performance.now(); } });
+// a click on the desktop (which is how macOS reveals it) must not stop the motion: only a real drag holds it, and it eases back in afterwards
+const release = () => { if (PTR.down) { PTR.down = false; if (PTR.moved > 4) PTR.rel = performance.now(); } };
+addEventListener("mousedown", e => { PTR.down = true; PTR.x = e.clientX; PTR.moved = 0; });
+addEventListener("mousemove", e => { if (!PTR.down) return; if (e.buttons === 0) return release(); const d = e.clientX - PTR.x; PTR.moved += Math.abs(d); dYaw += d * 0.006; PTR.x = e.clientX; });
+addEventListener("mouseup", release);
+addEventListener("wpleave", release);
 const TINTS = { mono: [0.93, 0.93, 0.95], amber: [1.0, 0.69, 0.0], green: [0.28, 1.0, 0.43] };
 window.wpSet = o => { for (const k in o) { if (k === "power") POWER = o.power; else CFG[k] = o[k]; } BASE_DIRTY = true; wake(); };
 window.wpSetInsets = o => { INS = o; if (window.SHEET_READY) drawSheet(); wake(); };
@@ -650,13 +711,14 @@ document.addEventListener("visibilitychange", () => wake());
 const THEMES = { dark: { id: 0, paper: [0, 0, 0], ink: [1, 1, 1] }, cyanotype: { id: 1, paper: [0.055, 0.2, 0.42], ink: [0.93, 0.96, 1.0] }, drafting: { id: 2, paper: [0.9, 0.87, 0.8], ink: [0.1, 0.13, 0.19] } };
 const FF = '"Helvetica Neue", Helvetica, Arial, sans-serif';
 const KEY = [
-  ["Gimbal bearing", [0.23, 3.0, 0]], ["Thrust-vector actuator", at(0.15, 0.53, 3.15)],
+  ["Gimbal bearing & yoke", [0.23, 3.0, 0]], ["Thrust-vector actuator", at(0.15, 0.53, 3.15)], ["TVC servo motor", MECH.tvc],
+  ["Inlet prevalve", MECH.prevalve],
   ["Oxygen turbopump", at(G.ox, G.tpR + 0.2, 2.65)], ["Methane turbopump", at(G.fu, G.tpR + 0.19, 2.65)],
+  ["Pressurant heat exchanger", MECH.hx],
   ["Oxygen-rich preburner", at(G.ox, G.tpR + 0.09, 2.18)], ["Fuel-rich preburner", at(G.fu, G.tpR + 0.09, 2.18)],
   ["Main injector", at(0.5, 0.3, 2.13)], ["Hot-gas manifold", at(-0.4, 0.45, 2.06)],
-  ["Combustion chamber", at(0.3, G.rc, 1.75)], ["Throat", at(0.3, G.rt + 0.01, G.yt)],
+  ["Combustion chamber", at(0.3, G.rc, 1.75)], ["Throat & purge ring", at(0.3, 0.3, 1.47)],
   ["Cooling manifold", at(0.75, nozR(0.98) + 0.1, 0.98)], ["Regeneratively cooled nozzle", at(0.3, nozR(0.45), 0.45)],
-  ["Exhaust jet, ≈ 3.2 km/s", [0.55, -0.3, 0]], ["Shock diamonds", [0.0, -0.62, 0]],
 ];
 const SPECS = [
   "Cycle: full-flow staged combustion", "Propellants: liquid methane / liquid oxygen", "Thrust (sea level): 2,256 kN (230 tf)",
@@ -720,7 +782,7 @@ const SC = document.createElement("canvas"), STATIC_TEX = gl.createTexture();
 function wrap(x, text, w) { const out = []; let line = ""; for (const word of text.split(" ")) { const t = line ? line + " " + word : word; if (x.measureText(t).width > w && line) { out.push(line); line = word; } else line = t; } if (line) out.push(line); return out; }
 function drawSheet() {
   layout();
-  SC.width = W; SC.height = H; const x = SC.getContext("2d"), top = LAY.top, av = LAY.avail;
+  SC.width = W; SC.height = H; LAY.paths = []; const x = SC.getContext("2d"), top = LAY.top, av = LAY.avail;
   x.fillStyle = "#000"; x.fillRect(0, 0, W, H);
   // grid: fine squares, every fifth line stronger
   const g = H / 48, lw = max(1, DPR * 0.5);
@@ -739,14 +801,13 @@ function drawSheet() {
     if (i) { const xl = ix0 + (ix1 - ix0) * i / nCols; x.fillRect(xl, fy0, DPR, band); x.fillRect(xl, iy1, DPR, band); } }
   for (let i = 0; i < nRows; i++) { const yy = iy0 + (iy1 - iy0) * (i + 0.5) / nRows; for (const xx of [(fx0 + ix0) / 2, (ix1 + fx1) / 2]) x.fillText("ABCDEFGH"[i], xx, yy);
     if (i) { const yl = iy0 + (iy1 - iy0) * i / nRows; x.fillRect(fx0, yl, band, DPR); x.fillRect(ix1, yl, band, DPR); } }
-  // title, subtitle, description
-  const L = W * 0.045, leftH = av * (0.29 + 0.059 + KEY.length * 0.0235) + 6 * av * 0.021, f = clamp((LAY.leftLimit - top - av * 0.06) / leftH, 0.62, 1);
+  // title and subtitle
+  const L = W * 0.045, leftH = av * (0.25 + KEY.length * 0.0235 + 0.33), f = clamp((LAY.leftLimit - top - av * 0.06) / leftH, 0.62, 1);
   let y = top + av * 0.06;
   x.textAlign = "left"; x.textBaseline = "alphabetic"; x.fillStyle = "#f4f4f4";
   x.font = `200 ${round(av * f * 0.1)}px ${FF}`; y += av * f * 0.085; x.fillText("Raptor", L - av * 0.005, y);
   x.font = `300 ${round(av * f * 0.024)}px ${FF}`; y += av * f * 0.045; x.fillStyle = "#dcdcdc"; x.fillText("Full-flow staged-combustion rocket engine", L, y);
-  x.font = `300 ${round(av * f * 0.0145)}px ${FF}`; x.fillStyle = "#a8a8a8"; y += av * f * 0.035;
-  for (const line of wrap(x, "Raptor is a reusable methane–oxygen rocket engine developed by SpaceX for Starship. In its full-flow cycle every drop of both propellants passes through a preburner and turbine before reaching the main chamber, which allows a very high chamber pressure. Super Heavy carries 33 of them and Starship six.", W * 0.25 * max(f, 0.8))) { x.fillText(line, L, y); y += av * f * 0.021; }
+  y += av * f * 0.01;
   // key
   y += av * f * 0.025; x.fillStyle = "#e8e8e8"; x.font = `400 ${round(av * f * 0.016)}px ${FF}`; x.fillText("KEY", L, y); y += av * f * 0.008;
   x.fillStyle = "rgba(255,255,255,0.4)"; x.fillRect(L, y, W * 0.18, DPR); y += av * f * 0.026;
@@ -794,10 +855,121 @@ function drawSheet() {
   }
   // the exit plane and exhaust speed beside the main view
   { const ex = LAY.cx, ey = LAY.yE, re = 0.65 * LAY.pxm;
-    line([[ex - re * 3.2, ey], [ex - re * 1.08, ey]], 0.55, lw1, [6 * DPR, 4 * DPR]);
-    x.textBaseline = "top"; label("exit plane", ex - re * 3.2, ey + av * 0.008, av * 0.0118, 0.75);
-    x.textBaseline = "middle"; label("vₑ ≈ 3.2 km/s", ex + re * 1.12, ey + av * 0.19, av * 0.0122, 0.75, "left"); }
-  LAY.paths = [];
+    line([[ex - re * 1.9, ey], [ex - re * 1.08, ey]], 0.55, lw1, [6 * DPR, 4 * DPR]);
+    x.textBaseline = "top"; label("exit plane", ex - re * 1.9, ey + av * 0.008, av * 0.0118, 0.75);
+  }
+  // ── systems drawings ──
+  const circ = (cx0, cy0, r, a = 0.8, w = lw1, dash = null) => { x.strokeStyle = ink(a); x.lineWidth = w; x.setLineDash(dash || []); x.beginPath(); x.arc(cx0, cy0, r, 0, TAU); x.stroke(); x.setLineDash([]); };
+  const arrowHead = (p, q, s, a = 0.85) => { const d = norm([q[0] - p[0], q[1] - p[1], 0]); x.fillStyle = ink(a); x.beginPath(); x.moveTo(q[0], q[1]); x.lineTo(q[0] - d[0] * s - d[1] * s * 0.5, q[1] - d[1] * s + d[0] * s * 0.5); x.lineTo(q[0] - d[0] * s + d[1] * s * 0.5, q[1] - d[1] * s - d[0] * s * 0.5); x.closePath(); x.fill(); };
+  const gap = (px, py, s) => { x.fillStyle = "#000"; x.fillRect(px - s, py - s, 2 * s, 2 * s); };
+  const zig = (px, py, s, a = 0.8) => line([[px - s, py - s * 1.2], [px + s * 0.2, py - s * 0.2], [px - s * 0.4, py + s * 0.1], [px + s, py + s * 1.2]], a);
+  const tiny = av * 0.0102, small = av * 0.0115;
+
+  // 1 · the full-flow cycle as a schematic, in the left column under the key; the main flows carry moving marks
+  { const sx0 = L, sw = min(W * 0.25, LAY.cx - 1.08 * LAY.pxm - 60 * DPR - L), sy0 = y + av * 0.035, sy1 = min(LAY.leftLimit, LAY.innerBottom) - av * 0.015;
+    if (sw > av * 0.25 && sy1 - sy0 > av * 0.2) {
+      heading("PROPELLANT FLOW  ·  FULL-FLOW STAGED COMBUSTION", sx0, sy0, sw);
+      const oy = sy0 + av * 0.03, sh = sy1 - oy, P = (u, v) => [sx0 + u * sw, oy + v * sh], r = min(sw, sh) * 0.05;
+      const pbw = sw * 0.07, pbh = sh * 0.045;
+      const pump = (u, v, t) => { const [px, py] = P(u, v); circ(px, py, r, 0.85); line([[px - r * 0.62, py - r * 0.5], [px + r * 0.62, py - r * 0.5], [px, py + r * 0.7], [px - r * 0.62, py - r * 0.5]], 0.6); x.textBaseline = "bottom"; x.font = `300 ${round(tiny)}px ${FF}`; const tw = x.measureText(t).width; x.fillStyle = "#000"; x.fillRect(px - tw / 2 - 2 * DPR, py - r - 3 * DPR - tiny * 1.05, tw + 4 * DPR, tiny * 1.1); label(t, px, py - r - 3 * DPR, tiny, 0.6, "center"); };
+      const turb = (u, v, t) => { const [px, py] = P(u, v); line([[px - r, py - r * 0.6], [px + r, py - r], [px + r, py + r], [px - r, py + r * 0.6], [px - r, py - r * 0.6]], 0.85); for (const k of [-0.4, 0, 0.4]) line([[px + k * r, py - r * (0.7 + 0.1 * k)], [px + k * r, py + r * (0.7 + 0.1 * k)]], 0.35); x.textBaseline = "bottom"; label(t, px, py - r - 3 * DPR, tiny, 0.6, "center"); };
+      const pb = (u, v, t) => { const [px, py] = P(u, v); x.strokeStyle = ink(0.85); x.lineWidth = lw1; x.strokeRect(px - pbw, py - pbh, pbw * 2, pbh * 2); x.textBaseline = "middle"; label(t, px, py, tiny, 0.85, "center", 400); zig(px - pbw - 7 * DPR, py, 3.5 * DPR, 0.6); };
+      const valveSym = (u, v, t, vert) => { const [px, py] = P(u, v), s = r * 0.55;
+        line(vert ? [[px - s, py - s], [px + s, py - s], [px - s, py + s], [px + s, py + s], [px - s, py - s]] : [[px - s, py - s], [px - s, py + s], [px + s, py - s], [px + s, py + s], [px - s, py - s]], 0.85);
+        line([[px, py], [px + s * 1.8, py]], 0.5); x.strokeStyle = ink(0.6); x.strokeRect(px + s * 1.8, py - s * 0.6, s * 1.2, s * 1.2); x.textBaseline = "middle"; label(t, px + s * 3.4, py, tiny, 0.6); };
+      const flow = (pts, a = 0.8, anim = true, dash = null) => { const q = pts.map(([u, v]) => P(u, v)); line(q, a, lw1, dash); if (anim) LAY.paths.push(q); return q; };
+      // the main chamber, injector and nozzle, with the regenerative jacket drawn dashed round the right side
+      const ch = [[0.42, 0.62], [0.58, 0.62], [0.58, 0.73], [0.53, 0.77], [0.67, 0.97], [0.33, 0.97], [0.47, 0.77], [0.42, 0.73], [0.42, 0.62]];
+      line(ch.map(([u, v]) => P(u, v)), 0.9);
+      line([P(0.41, 0.605), P(0.59, 0.605)], 0.9, lw1 * 2); for (let k = 0; k < 7; k++) { const u = 0.43 + k * 0.023; line([P(u, 0.61), P(u, 0.63)], 0.5); }
+      zig(...P(0.5, 0.67), 3.5 * DPR, 0.5);
+      x.textBaseline = "middle"; label("main chamber", P(0.4, 0.67)[0], P(0.4, 0.67)[1], tiny, 0.6, "right"); label("≈ 300 bar", P(0.4, 0.67)[0], P(0.4, 0.67)[1] + tiny * 1.25, tiny, 0.45, "right");
+      label("injector", P(0.4, 0.605)[0], P(0.4, 0.605)[1], tiny, 0.6, "right");
+      label("regen jacket", P(0.66, 0.84)[0], P(0.66, 0.84)[1], tiny, 0.6, "left");
+      // pumps, turbines on their shafts, preburners
+      pump(0.1, 0.14, "LOX PUMP"); pump(0.9, 0.14, "CH₄ PUMP"); turb(0.32, 0.14, "OX TURBINE"); turb(0.68, 0.14, "FUEL TURBINE");
+      for (const [a0, a1] of [[0.1, 0.32], [0.9, 0.68]]) for (const dv of [-0.006, 0.006]) line([[P(a0, 0)[0] + (a1 > a0 ? r : -r), P(0, 0.14 + dv)[1]], [P(a1, 0)[0] + (a1 > a0 ? -r : r), P(0, 0.14 + dv)[1]]], 0.55);
+      pb(0.32, 0.38, "OPB"); pb(0.68, 0.38, "FPB");
+      // cross-feeds (dashed): a little oxygen to the fuel-rich preburner, a little methane to the oxygen-rich one
+      const dsh = [5 * DPR, 4 * DPR];
+      flow([[0.1, 0.38], [0.1, 0.5], [0.68, 0.5], [0.68, 0.38 + pbh / sh]], 0.5, false, dsh);
+      flow([[0.8, 0.52], [0.8, 0.54], [0.32, 0.54], [0.32, 0.38 + pbh / sh]], 0.5, false, dsh);
+      gap(...P(0.32, 0.5), 3 * DPR); line([P(0.32, 0.47), P(0.32, 0.53)], 0.5, lw1, dsh);
+      // hot gas from the preburners up through the turbines and down to the injector
+      const g1 = flow([[0.32, 0.38 - pbh / sh], [0.32, 0.14 + r / sh]]), g2 = flow([[0.68, 0.38 - pbh / sh], [0.68, 0.14 + r / sh]]);
+      for (const u of [0.46, 0.54]) for (const v of [0.5, 0.54]) gap(...P(u, v), 2.5 * DPR);
+      flow([[0.32 + r / sw, 0.1], [0.46, 0.1], [0.46, 0.6]], 0.85); flow([[0.68 - r / sw, 0.1], [0.54, 0.1], [0.54, 0.6]], 0.85);
+      x.save(); x.translate(P(0.46, 0.33)[0] - 4 * DPR, P(0.46, 0.33)[1]); x.rotate(-PI / 2); x.textBaseline = "bottom"; label("ox-rich gas", 0, 0, tiny, 0.55, "center"); x.restore();
+      x.save(); x.translate(P(0.54, 0.33)[0] + 4 * DPR, P(0.54, 0.33)[1]); x.rotate(PI / 2); x.textBaseline = "bottom"; label("fuel-rich gas", 0, 0, tiny, 0.55, "center"); x.restore();
+      // oxygen: tank, pump, main oxidiser valve, oxygen-rich preburner
+      flow([[0.1, 0.0], [0.1, 0.14 - r / sh]]); arrowHead(P(0.1, 0.0), P(0.1, 0.14 - r / sh), 6 * DPR);
+      flow([[0.1, 0.14 + r / sh], [0.1, 0.38], [0.32 - pbw / sw, 0.38]]); valveSym(0.1, 0.27, "MOV", true);
+      // methane: tank, pump, main fuel valve, down to the nozzle, up the jacket, to the fuel-rich preburner
+      flow([[0.9, 0.0], [0.9, 0.14 - r / sh]]); arrowHead(P(0.9, 0.0), P(0.9, 0.14 - r / sh), 6 * DPR);
+      flow([[0.9, 0.14 + r / sh], [0.9, 0.95], [0.69, 0.95]]); valveSym(0.9, 0.27, "MFV", true);
+      flow([[0.69, 0.95], [0.555, 0.775], [0.6, 0.74], [0.6, 0.56], [0.8, 0.56], [0.8, 0.38], [0.68 + pbw / sw, 0.38]], 0.8);
+      // legend
+      { const lx = P(0, 0.8)[0], ly = P(0, 0.8)[1]; x.textBaseline = "middle";
+        line([[lx, ly], [lx + 18 * DPR, ly]], 0.85); label("main flow", lx + 24 * DPR, ly, tiny, 0.6);
+        line([[lx, ly + tiny * 1.6], [lx + 18 * DPR, ly + tiny * 1.6]], 0.5, lw1, dsh); label("cross-feed", lx + 24 * DPR, ly + tiny * 1.6, tiny, 0.6);
+        zig(lx + 9 * DPR, ly + tiny * 3.2, 3.5 * DPR, 0.7); label("spark igniter", lx + 24 * DPR, ly + tiny * 3.2, tiny, 0.6);
+        line([[lx, ly + tiny * 4.8], [lx + 18 * DPR, ly + tiny * 4.8]], 0.55); line([[lx, ly + tiny * 4.8 + 3 * DPR], [lx + 18 * DPR, ly + tiny * 4.8 + 3 * DPR]], 0.55); label("shaft", lx + 24 * DPR, ly + tiny * 4.8, tiny, 0.6); }
+    }
+  }
+
+  // 2 · a row of drawings under the engine: injector face, turbopump half-section, gimbal envelope
+  { const rx0 = max(W * 0.3, LAY.cx - 1.6 * LAY.pxm), rx1 = LAY.colL - 40 * DPR, ry0 = LAY.yE + av * 0.075, ry1 = LAY.innerBottom - av * 0.012;
+    const cw = (rx1 - rx0) / 3, hy = ry0, dy0 = ry0 + av * 0.028, dh = ry1 - dy0;
+    if (cw > av * 0.12 && dh > av * 0.09) {
+      const fr = [0, 0.3, 0.67, 1], cell = i => [rx0 + fr[i] * (rx1 - rx0), dy0, (fr[i + 1] - fr[i]) * (rx1 - rx0) - 18 * DPR, dh];
+      // injector face
+      { const [x0, y0, w, h] = cell(0); heading("INJECTOR FACE", x0, hy, w);
+        const R = min(w * 0.42, h * 0.47), cx0 = x0 + w * 0.45, cy0 = y0 + h / 2;
+        circ(cx0, cy0, R * 1.08, 0.85); circ(cx0, cy0, R, 0.6); centreLines(cx0, cy0, R * 1.2, R * 1.2);
+        const rings = [[0.24, 8], [0.42, 14], [0.6, 20], [0.78, 26], [0.93, 32]];
+        for (const [f, k] of rings) for (let j = 0; j < k; j++) { const a = (j + (k % 4 ? 0.5 : 0)) / k * TAU, px = cx0 + cos(a) * R * f, py = cy0 + sin(a) * R * f; circ(px, py, R * 0.045, 0.75, lw1 * 0.8); circ(px, py, R * 0.018, 0.5, lw1 * 0.6); }
+        circ(cx0, cy0, R * 0.09, 0.8); zig(cx0, cy0, R * 0.05, 0.6);
+        for (let j = 0; j < 6; j++) { const a = j / 6 * TAU; line([[cx0 + cos(a) * R * 0.13, cy0 + sin(a) * R * 0.13], [cx0 + cos(a) * R * 0.33, cy0 + sin(a) * R * 0.33]], 0.4); }
+        { const a = 0.5 / 32 * TAU + TAU * 3 / 32, ex = cx0 + cos(a) * R * 0.93, ey = cy0 + sin(a) * R * 0.93; line([[ex + R * 0.05, ey + R * 0.04], [cx0 + R * 1.05, cy0 + R * 0.95]], 0.5); x.textBaseline = "middle"; label("coax element", cx0 + R * 1.08, cy0 + R * 0.95, tiny, 0.6); }
+        x.textBaseline = "middle"; label("Ø 0.50", cx0 + R * 1.15, cy0 - R * 0.85, tiny, 0.6); line([[cx0 + R * 0.76, cy0 - R * 0.76], [cx0 + R * 1.12, cy0 - R * 0.85]], 0.5); }
+      // turbopump half-section
+      { const [x0, y0, w, h] = cell(1); heading("TURBOPUMP  A–A", x0, hy, w);
+        const s = h, ax0 = x0 + w * 0.32, Q = (u, v) => [ax0 + u * s, y0 + v * s];
+        line([Q(0, -0.03), Q(0, 1.02)], 0.28, lw1, [10 * DPR, 3 * DPR, 2 * DPR, 3 * DPR]);
+        for (const sg of [-1, 1]) {
+          const S = pts => pts.map(([u, v]) => Q(sg * u, v));
+          line(S([[0.07, 0], [0.07, 0.13], [0.15, 0.22], [0.17, 0.27], [0.17, 0.36], [0.12, 0.39], [0.1, 0.42], [0.1, 0.6], [0.16, 0.62], [0.16, 0.73], [0.11, 0.77], [0.11, 0.92], [0.06, 0.99], [0, 1.0]]), 0.85);
+          line(S([[0.055, 0], [0.055, 0.14], [0.13, 0.225], [0.15, 0.27]]), 0.45);
+          const vr = sg > 0 ? 0.075 : 0.05; circ(...Q(sg * (0.17 + vr), 0.31), vr * s, 0.8); circ(...Q(sg * (0.17 + vr), 0.31), vr * s * 0.7, 0.35);
+          line(S([[0.025, 0.36], [0.07, 0.335], [0.12, 0.3], [0.15, 0.285]]), 0.7); line(S([[0.025, 0.27], [0.06, 0.24], [0.11, 0.23]]), 0.55);   // impeller hub and shroud
+          for (let k = 0; k < 4; k++) line(S([[0.02, 0.12 + k * 0.03], [0.05, 0.135 + k * 0.03]]), 0.6);   // inducer blades
+          for (const v of [0.44, 0.56]) { const p0 = Q(sg * 0.025, v - 0.025), p1 = Q(sg * 0.09, v + 0.025); x.strokeStyle = ink(0.7); x.lineWidth = lw1; x.strokeRect(min(p0[0], p1[0]), p0[1], abs(p1[0] - p0[0]), p1[1] - p0[1]); line([p0, p1], 0.45); line([[p0[0], p1[1]], [p1[0], p0[1]]], 0.45); }
+          for (let k = 0; k < 5; k++) line(S([[0.025, 0.49 + k * 0.006], [0.1, 0.49 + k * 0.006]]), 0.35);   // seal
+          line(S([[0.025, 0.66], [0.13, 0.66], [0.13, 0.69], [0.025, 0.69]]), 0.75); for (let k = 0; k < 4; k++) line(S([[0.13 + 0.006 * k, 0.65], [0.13 + 0.006 * k, 0.7]]), 0.55);   // turbine disc and blades
+          for (let k = 0; k < 3; k++) line(S([[0.1 + 0.015 * k, 0.635], [0.1 + 0.015 * k + 0.008, 0.645]]), 0.45);
+          line(S([[0.11, 0.8], [0, 0.8]]), 0.6); for (let k = 0; k < 4; k++) line(S([[0.02 + k * 0.025, 0.8], [0.02 + k * 0.025, 0.82]]), 0.4);
+        }
+        x.strokeStyle = ink(0.8); x.lineWidth = lw1; { const a = Q(-0.025, 0.2), b = Q(0.025, 0.7); x.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); }
+        zig(...Q(0, 0.9), 3 * DPR, 0.6);
+        const tx = Q(0.3, 0)[0] + 6 * DPR; x.textBaseline = "middle";
+        [["inlet", 0.04, 0.07], ["inducer", 0.17, 0.05], ["impeller", 0.28, 0.12], ["volute", 0.31, 0.245], ["bearing", 0.44, 0.09], ["seal", 0.51, 0.1], ["turbine", 0.67, 0.145], ["preburner", 0.86, 0.11]].forEach(([t, v, u], i) => {
+          const yy = Q(0, 0.03 + i * 0.13)[1], f = Q(u, v); label(t, tx, yy, tiny, 0.6); line([[tx - 3 * DPR, yy], [tx - 10 * DPR, yy], f], 0.28); circ(f[0], f[1], 1.2 * DPR, 0.6); }); }
+      // gimbal envelope: side outline turned ±15° about the gimbal point
+      { const [x0, y0, w, h] = cell(2); heading("GIMBAL ENVELOPE", x0, hy, w);
+        const k = h / 3.5, gx = x0 + w * 0.47, pv = 2.9, gpy = y0 + (3.47 - pv) * k, g0 = [gx, gpy];
+        const half = [[0.0, 3.07], [0.24, 3.07], [0.24, 3.0], [0.46, 3.0], [0.46, 3.45], [0.66, 3.45], [0.66, 2.92], [0.74, 2.7], [0.72, 2.45], [0.6, 2.2], [0.45, 2.04], [0.3, 1.98], [0.25, 1.9], [0.25, 1.56], [0.115, 1.32], ...NOZ.slice(1).filter((_, i) => i % 4 === 0), [0.65, 0]];
+        const outline = [...half, ...half.slice().reverse().map(([r, yy]) => [-r, yy])];
+        const S = (u, yy, ang) => { const c = cos(ang), sn = sin(ang), dy = yy - pv; return [gx + (u * c - dy * sn) * k, gpy - (u * sn + dy * c) * k]; };
+        const draw = (ang, a, dash) => line(outline.map(([u, yy]) => S(u, yy, ang)), a, lw1, dash);
+        for (const sg of [-1, 1]) draw(sg * 15 * D2R, 0.38, [4 * DPR, 3 * DPR]);
+        draw(0, 0.85, null);
+        line([S(0, 3.5, 0), S(0, -0.05, 0)], 0.28, lw1, [10 * DPR, 3 * DPR, 2 * DPR, 3 * DPR]);
+        for (const sg of [-1, 1]) line([g0, S(0, -0.02, sg * 15 * D2R)], 0.35, lw1, [2 * DPR, 3 * DPR]);
+        x.strokeStyle = ink(0.7); x.lineWidth = lw1; x.beginPath(); x.arc(g0[0], g0[1], 2.4 * k, PI / 2 - 15 * D2R, PI / 2 + 15 * D2R); x.stroke();
+        circ(g0[0], g0[1], 3 * DPR, 0.9); x.textBaseline = "middle";
+        { const ex = gx + sin(15 * D2R) * 2.4 * k, ey = g0[1] + cos(15 * D2R) * 2.4 * k; label("±15°", ex + 0.55 * k, ey, tiny, 0.8, "left"); }
+        line([[g0[0] + 4 * DPR, g0[1]], [x0 + w - 2 * DPR, g0[1]]], 0.3); x.textBaseline = "bottom"; label("gimbal point", x0 + w, g0[1] - 2 * DPR, tiny, 0.55, "right"); } }
+  }
   gl.bindTexture(gl.TEXTURE_2D, STATIC_TEX); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, SC); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); BASE_DIRTY = true;
   for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
@@ -854,13 +1026,13 @@ function frame(ts) {
   const dt = clamp((ts - (last || ts)) / 1000, 0, 0.25); last = ts; lastDraw = ts; tAnim += dt;
   const t = (ts - P0) / 1000 + (+QS.get("tt") || 0), run = t - T_IGN;
   const reveal = clamp(t / 2.4, 0, 1);
-  const ign = run < 0 ? 0 : clamp(run / 0.5, 0, 1) ** 1.5, flash = run < 0 ? 0 : exp(-run * 4) * 0.8 * min(1, run / 0.06);
+  const ign = 0, flash = run < 0 ? 0 : exp(-run * 4) * 0.8 * min(1, run / 0.06);
   const thr = run < 0 ? 0 : clamp(0.9 + 0.06 * sin(t * 0.09) + 0.03 * sin(t * 0.31 + 1.3), 0.8, 1.0);
   const flick = 1 + 0.07 * sin(t * 37) + 0.05 * sin(t * 23.3 + 1) + 0.04 * sin(t * 61.7);
   const len = 6 + 2 * thr;
 
   // a slow turn (one revolution every two minutes); a drag turns it by hand
-  if (!PTR.down) spin += dt * TAU / 120 * (performance.now() - PTR.rel > 3000 ? 1 : 0);
+  const dragging = PTR.down && PTR.moved > 4; if (!dragging) spin += dt * TAU / 120 * smoothstep(600, 1800, performance.now() - PTR.rel);
   const yaw = spin + dYaw + (+QS.get("yaw") || 0) * D2R, M = M4.ry(yaw);
 
   const { V, VP, eye } = LAY;

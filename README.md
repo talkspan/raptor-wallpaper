@@ -1,6 +1,6 @@
 # Raptor blueprint wallpaper
 
-An animated live wallpaper: a hidden-line wireframe of a Raptor rocket engine on a dark engineering sheet, slowly turning, with five extra views (below, above, cut-away, side elevation, isometric, pump detail), a key, a spec table and a firing exhaust with shock structure and a Mach disk.
+An animated live wallpaper: a hidden-line wireframe of a Raptor rocket engine on a dark engineering sheet, slowly turning, with six extra views (below, above, cut-away, side elevation, isometric, pump detail), a 15-part key, a spec table, and system drawings: a propellant-flow schematic of the full-flow cycle with moving flow marks, the injector face, a turbopump half-section and the gimbal envelope.
 
 ![Raptor blueprint wallpaper](screenshots/01-blueprint.jpg)
 
@@ -10,11 +10,9 @@ An animated live wallpaper: a hidden-line wireframe of a Raptor rocket engine on
 |---|---|
 | ![Main engine view](screenshots/02-engine.jpg) | ![Below, above, cut-away, elevation, isometric and pump detail views](screenshots/04-views.jpg) |
 
-**Exhaust styles** (menu bar → Exhaust)
+**System drawings**
 
-| Realistic (default) | Plasma knots | Sharp jet |
-|---|---|---|
-| ![Realistic exhaust with Mach disk](screenshots/03-exhaust.jpg) | ![Plasma knots exhaust](screenshots/07-exhaust-plasma.jpg) | ![Sharp jet exhaust](screenshots/08-exhaust-jet.jpg) |
+![Propellant-flow schematic, injector face, turbopump section and gimbal envelope](screenshots/03-systems.jpg)
 
 **Colour themes** (menu bar → Colour)
 
@@ -36,13 +34,11 @@ cd raptor-wallpaper
 ./install.sh --uninstall
 ```
 
-It runs behind your desktop icons on every screen, with a flame icon in the menu bar for exhaust style, colour, stars, glow and battery mode. The sheet lines up with the menu bar, Dock and desktop widgets. It drops to 30 fps on battery (24 in Low Power Mode) and stops drawing while the desktop is covered or the screen is locked.
+It runs behind your desktop icons on every screen, with a flame icon in the menu bar for colour, stars, glow and battery mode. The sheet lines up with the menu bar, the Dock, third-party taskbars and desktop widgets. It drops to 30 fps on battery (24 in Low Power Mode) and stops drawing while the desktop is covered or the screen is locked, starting again as soon as the desktop shows.
 
 ## Other ways to use it
 
 - **Browser:** open `index.html`.
 - **Windows:** add it to Lively Wallpaper as a web wallpaper.
 
-Optional query switch: `?thrust=` with `real` (default), `plasma`, `jet`, `glow`, `ribbons` or `rings` picks the exhaust style.
-
-Fan-made illustration; not affiliated with SpaceX. Geometry is approximate.
+Fan-made illustration; not affiliated with SpaceX. Geometry is approximate, and the injector pattern, turbopump internals and gimbal range are illustrative.

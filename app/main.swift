@@ -1,7 +1,7 @@
 // Raptor Wallpaper: shows the Raptor blueprint (index.html, bundled in the app) as a live desktop wallpaper on every
-// screen, behind the desktop icons. It keeps the sheet clear of the menu bar, Dock and desktop widgets, drops its frame
+// screen, behind the desktop icons. It keeps the sheet clear of the menu bar, Dock, third-party taskbars and desktop widgets, drops its frame
 // rate on battery, and stops drawing while the desktop is covered, the screen is asleep or locked.
-// Menu-bar icon: exhaust style, colour, stars, glow, battery, reload, quit.
+// Menu-bar icon: colour, stars, glow, battery, reload, quit.
 import AppKit
 import WebKit
 import IOKit.ps
@@ -27,6 +27,12 @@ final class Wallpaper: NSObject, WKNavigationDelegate {
         super.init()
         web.autoresizingMask = [.width, .height]
         web.setValue(false, forKey: "drawsBackground")
+        // the app pauses the page itself (wpPause); stop WebKit suspending it too, which delays the restart when the desktop shows
+        let occSel = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+        if let m = class_getInstanceMethod(WKWebView.self, occSel) {
+            typealias SetBool = @convention(c) (AnyObject, Selector, Bool) -> Void
+            unsafeBitCast(method_getImplementation(m), to: SetBool.self)(web, occSel, false)
+        }
         web.navigationDelegate = self
         web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
         window.contentView = web
@@ -34,18 +40,50 @@ final class Wallpaper: NSObject, WKNavigationDelegate {
         window.orderBack(nil)
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded = true; lastInsets = ""; pushInsets(); onLoad(self) }
+    var paused: Bool? = nil   // what the page was last told, so repeated checks send nothing
+    func setPaused(_ on: Bool) { guard loaded, paused != on else { return }; paused = on; run("window.wpPause && wpPause(\(on))") }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded = true; paused = nil; lastInsets = ""; pushInsets(); onLoad(self) }
     func run(_ js: String) { if loaded { web.evaluateJavaScript(js, completionHandler: nil) } }
 
-    /// Space the page should keep clear: menu bar, Dock, and desktop widgets.
+    /// Space the page should keep clear: menu bar, Dock, third-party taskbars, and desktop widgets.
     func pushInsets() {
         guard loaded else { return }
         let f = screen.frame, v = screen.visibleFrame
-        let top = f.maxY - v.maxY, bottom = v.minY - f.minY, left = v.minX - f.minX, right = f.maxX - v.maxX
+        var top = f.maxY - v.maxY, bottom = v.minY - f.minY
+        let left = v.minX - f.minX, right = f.maxX - v.maxX
+        for r in barRects() where r.intersects(f) {   // floating docks and taskbars along the bottom or top edge
+            if r.midY < f.midY { bottom = max(bottom, r.maxY - f.minY + 8) } else { top = max(top, f.maxY - r.minY + 8) }
+        }
         let ws = widgetRects().filter { $0.intersects(f) }.map { r in String(format: "[%.0f,%.0f,%.0f,%.0f]", r.minX - f.minX, f.maxY - r.maxY, r.width, r.height) }.joined(separator: ",")
         let js = String(format: "window.wpSetInsets && wpSetInsets({top:%.0f,bottom:%.0f,left:%.0f,right:%.0f,widgets:[%@]})", top, bottom, left, right, ws)
         if js != lastInsets { lastInsets = js; web.evaluateJavaScript(js, completionHandler: nil) }
     }
+}
+
+/// Bars from other apps hugging the bottom or top screen edge (custom docks, taskbars), in AppKit screen coordinates.
+/// An app may draw a larger transparent window round its bar (shadow, hover area); the tightest one per edge wins.
+func barRects() -> [NSRect] {
+    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
+          let mainH = NSScreen.screens.first?.frame.height else { return [] }
+    let skip: Set<String> = ["Window Server", "Dock", "Raptor Wallpaper", "RaptorWallpaper", "Control Centre", "Control Center", "Notification Centre", "Notification Center", "SystemUIServer", "Spotlight"]
+    var best: [String: NSRect] = [:]
+    for w in list {
+        guard let owner = w[kCGWindowOwnerName as String] as? String, !skip.contains(owner),
+              let layer = w[kCGWindowLayer as String] as? Int, layer > 0, layer < 1000,
+              let alpha = w[kCGWindowAlpha as String] as? Double, alpha > 0.01,
+              let b = w[kCGWindowBounds as String] as? [String: Any],
+              let cg = CGRect(dictionaryRepresentation: b as CFDictionary) else { continue }
+        let r = NSRect(x: cg.minX, y: mainH - cg.maxY, width: cg.width, height: cg.height)
+        guard let scr = NSScreen.screens.first(where: { $0.frame.intersects(r) }) else { continue }
+        let f = scr.frame
+        guard r.width > f.width * 0.4, r.height < 160 else { continue }
+        let atBottom = r.minY - f.minY < 40, atTop = f.maxY - r.maxY < 40 && r.minY > f.midY
+        guard atBottom || atTop else { continue }
+        let key = owner + (atBottom ? "b" : "t") + "\(f.minX)"
+        if let old = best[key], old.height <= r.height { continue }
+        best[key] = r
+    }
+    return Array(best.values)
 }
 
 /// Desktop widgets, in AppKit screen coordinates.
@@ -115,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if force || p != lastPower { lastPower = p; walls.forEach { $0.run("window.wpSet && wpSet({power:'\(p)'})") } }
     }
     var anyVisible: Bool { walls.contains { $0.window.occlusionState.contains(.visible) } }
-    func syncPause() { let on = asleep || !anyVisible; walls.forEach { $0.run("window.wpPause && wpPause(\(on))") } }
+    func syncPause() { let on = asleep || !anyVisible; walls.forEach { $0.setPaused(on) } }
 
     func applicationDidFinishLaunching(_ note: Notification) {
         build()
@@ -131,6 +169,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for n in [NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] { ws.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in self?.asleep = false; self?.syncPause() } }
         for n in ["com.apple.screenIsLocked", "com.apple.screensaver.didstart"] { dn.addObserver(forName: .init(n), object: nil, queue: .main) { [weak self] _ in self?.asleep = true; self?.syncPause() } }
         for n in ["com.apple.screenIsUnlocked", "com.apple.screensaver.didstop"] { dn.addObserver(forName: .init(n), object: nil, queue: .main) { [weak self] _ in self?.asleep = false; self?.syncPause() } }
+        // occlusion notices can lag the change; these events often reveal the desktop, so check at once and again as animations settle
+        for n in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didHideApplicationNotification, NSWorkspace.didUnhideApplicationNotification,
+                  NSWorkspace.didTerminateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
+            ws.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
+                for d in [0.0, 0.12, 0.35, 0.8] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { self?.syncPause() } }
+            }
+        }
         NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main) { [weak self] n in
             guard let self = self, let w = n.object as? NSWindow, self.walls.contains(where: { $0.window === w }) else { return }
             self.syncPause()
@@ -147,7 +192,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for (v, t) in opts { let i = NSMenuItem(title: t, action: #selector(pick(_:)), keyEquivalent: ""); i.representedObject = [key, v]; i.target = self; m.addItem(i); items[key, default: []].append(i) }
             let root = NSMenuItem(title: title, action: nil, keyEquivalent: ""); root.submenu = m; menu.addItem(root)
         }
-        sub("Exhaust", "thrust", Settings.exhausts.map { ($0.0, $0.1) })
         sub("Colour", "palette", Settings.palettes.map { ($0.0, $0.1) })
         sub("Star Brightness", "starGain", Settings.starLevels.map { ($0.0, $0.1) })
         sub("Battery", "battery", [("auto", "Automatic"), ("quality", "Best Quality"), ("saver", "Battery Saver")])
